@@ -29,19 +29,21 @@ constexpr size_t maxPassword = 63;
 char password[maxPassword + 1]{};
 size_t passwordLength = 0;
 bool showPassword = false;
-int layout = 0;
+enum Layout { lowerLayout, upperLayout, numbersLayout, symbolsLayout, layoutCount };
+Layout layout = lowerLayout;
 const char* group = nullptr;
 const char* entryMessage = "";
 const char* joinMessage = "";
 unsigned long joinStartedAt = 0;
 
 constexpr int groupCount = 9;
-constexpr const char* groups[][groupCount] = {
+constexpr const char* groups[layoutCount][groupCount] = {
     {"abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz", " "},
     {"ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", " "},
-    {"01234", "56789", "!\"#$%", "&'()*", "+,-./", ":;<=>", "?@[\\]", "^_`{|", "}~"}
+    {"1", "2", "3", "4", "5", "6", "7", "8", "9"},
+    {"!\"#$", "%&'(", ")*+,", "-./:", ";<=>", "?@[\\", "]^_`", "{|}~", " "}
 };
-constexpr const char* layoutNames[] = {"abc", "ABC", "123 #"};
+constexpr const char* layoutNames[layoutCount] = {"abc", "ABC", "123", "Symbols"};
 
 struct Key {
     int x;
@@ -57,11 +59,15 @@ struct Key {
 };
 
 Key gridKey(int index) {
-    return {M5.Display.width() / 2 - 148 + index % 3 * 100, 158 + index / 3 * 62, 96, 58};
+    return {M5.Display.width() / 2 - 148 + index % 3 * 100, 190 + index / 3 * 56, 96, 52};
+}
+
+Key layoutKey(int index) {
+    return {M5.Display.width() / 2 - 166 + index * 84, 134, 80, 48};
 }
 
 Key passwordField() {
-    return {M5.Display.width() / 2 - 151, 99, 302, 47};
+    return {M5.Display.width() / 2 - 151, 86, 302, 44};
 }
 
 Key joinKey() {
@@ -97,7 +103,7 @@ void drawPassword() {
     memset(mask, '*', passwordLength);
     mask[passwordLength] = '\0';
     const char* text = passwordLength ? (showPassword ? password : mask) :
-                                       (group ? "Choose a character" : "Choose a group to type");
+                                       (group ? "Choose a character" : "Enter Wi-Fi password");
     display.startWrite();
     display.setFont(uiFont::label());
     display.setTextSize(1);
@@ -106,7 +112,7 @@ void drawPassword() {
     display.setTextColor(TFT_WHITE, background);
     while (*text && display.textWidth(text) > field.width - 16) ++text;
     display.drawString(text, center, field.y + (passwordLength ? 14 : field.height / 2));
-    if (passwordLength) display.drawString(showPassword ? "Tap to hide" : "Tap to show", center, field.y + 33);
+    if (passwordLength) display.drawString(showPassword ? "Tap to hide" : "Tap to show", center, field.y + 32);
     display.setTextDatum(top_center);
     display.setTextColor(TFT_CYAN, TFT_BLACK);
     if (*entryMessage) display.drawString(entryMessage, center, 411);
@@ -125,6 +131,10 @@ void drawKey(const Key& key, const char* label, uint16_t background) {
 void drawKeyboard() {
     auto& display = M5.Display;
     display.startWrite();
+    display.setFont(uiFont::label());
+    for (int i = 0; i < layoutCount; ++i) {
+        drawKey(layoutKey(i), layoutNames[i], layout == i ? TFT_DARKCYAN : TFT_DARKGREY);
+    }
     if (group) {
         display.setFont(uiFont::body("A"));
         for (size_t i = 0; group[i]; ++i) {
@@ -132,14 +142,15 @@ void drawKeyboard() {
             drawKey(gridKey(i), label, TFT_DARKGREY);
         }
     } else {
-        display.setFont(layout == 2 ? uiFont::label() : uiFont::title());
+        display.setFont(layout == symbolsLayout ? uiFont::label() : uiFont::title());
         for (int i = 0; i < groupCount; ++i) {
             const char* label = groups[layout][i];
             drawKey(gridKey(i), *label == ' ' ? "Space" : label, TFT_DARKGREY);
         }
     }
     display.setFont(uiFont::title());
-    drawKey(gridKey(9), group ? "Groups" : layoutNames[(layout + 1) % 3], TFT_DARKGREY);
+    if (group) drawKey(gridKey(9), "Groups", TFT_DARKGREY);
+    else if (layout == numbersLayout) drawKey(gridKey(9), "0", TFT_DARKGREY);
     drawKey(gridKey(10), "Del", TFT_DARKGREY);
     drawKey(gridKey(11), "Review", TFT_DARKCYAN);
     display.endWrite();
@@ -163,7 +174,7 @@ void draw() {
         display.setFont(uiFont::title());
         display.setTextColor(TFT_WHITE, TFT_BLACK);
         if (page == Page::password) {
-            display.drawString(displayName(chosen, 298), center, 68);
+            display.drawString(displayName(chosen, 268), center, 55);
             drawPassword();
             drawKeyboard();
             return;
@@ -433,7 +444,7 @@ bool update(bool next, bool select, bool back, bool canJoin) {
     } else if (page == Page::results && count && (next || select)) {
         if (select) {
             chosen = networks[cursor].ssid;
-            layout = 0;
+            layout = lowerLayout;
             group = nullptr;
             entryMessage = "";
             page = Page::password;
@@ -463,11 +474,21 @@ void tap(int startX, int startY, int endX, int endY, bool canJoin) {
         return;
     }
 
+    for (int i = 0; i < layoutCount; ++i) {
+        if (hit(layoutKey(i))) {
+            layout = static_cast<Layout>(i);
+            group = nullptr;
+            entryMessage = "";
+            draw();
+            return;
+        }
+    }
     char typed = '\0';
     entryMessage = "";
     if (hit(gridKey(9))) {
         if (group) group = nullptr;
-        else layout = (layout + 1) % 3;
+        else if (layout == numbersLayout) typed = '0';
+        else return;
     } else if (hit(gridKey(10))) {
         if (passwordLength) password[--passwordLength] = '\0';
     } else if (hit(gridKey(11))) {
@@ -481,8 +502,8 @@ void tap(int startX, int startY, int endX, int endY, bool canJoin) {
         if (group) {
             typed = group[i];
             group = nullptr;
-        } else if (groups[layout][i][0] == ' ') {
-            typed = ' ';
+        } else if (!groups[layout][i][1]) {
+            typed = groups[layout][i][0];
         } else {
             group = groups[layout][i];
         }

@@ -39,7 +39,7 @@ Use a dedicated project key for the watch. The API key and Wi-Fi password are st
 
 ### Enter a Wi-Fi password on the watch
 
-Open **Settings → Wi-Fi networks** and use **A** to highlight a 2.4 GHz network, then **A+B** to select it. Tap a group of characters, then tap the character you want. The bottom-left key cycles through lowercase, uppercase, and numbers and symbols. Use **Del** to delete, or tap the password field to show or hide what you typed. Leave it blank for an open network.
+Open **Settings → Wi-Fi networks** and use **A** to highlight a 2.4 GHz network, then **A+B** to select it. Tap **abc** for lowercase, **ABC** for uppercase, **123** for digits, or **Symbols** for punctuation. Tap a digit directly, or tap a group of letters or symbols and then the character you want. Use **Del** to delete, or tap the password field to show or hide what you typed. Leave it blank for an open network.
 
 Tap **Review** or press **A+B**, then tap the large **Join Wi-Fi** button or press **A+B** again. The watch saves the network only after it connects and keeps your saved OpenAI key. Press **B** to edit or cancel. If joining fails, you can edit the password and try again; the previous network stays saved. Use USB setup if you still need to add the OpenAI key.
 
