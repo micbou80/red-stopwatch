@@ -355,7 +355,7 @@ void showReply(String message, bool streaming = false, bool continuing = false) 
     if (!streaming) Serial.printf("ORBIT REPLY LINES %u\n", static_cast<unsigned>(replyLines.size()));
 }
 
-bool updateTouch(bool enabled) {
+bool updateTouch(bool scrollEnabled, bool tapEnabled) {
     const auto& point = M5.Touch.getDetail();
     const bool pressed = M5.Touch.getCount() && point.isPressed();
     if (!pressed) {
@@ -368,13 +368,13 @@ bool updateTouch(bool enabled) {
         touchHeld = true;
         touchStartX = point.x;
         touchStartY = dragAnchorY = point.y;
-        scrollTouch = enabled && screen == Screen::answer && maxReplyScroll() &&
+        scrollTouch = scrollEnabled && screen == Screen::answer && maxReplyScroll() &&
                       point.y >= conversationTop + textTop && point.y < conversationTop + footerY &&
                       abs(point.x - center) <= conversationWidth / 2;
-        touchConsumed = !enabled || screen != Screen::home;
+        touchConsumed = !tapEnabled;
     }
     if (abs(point.x - touchStartX) > 12 || abs(point.y - touchStartY) > 12) touchConsumed = true;
-    if (scrollTouch && enabled) {
+    if (scrollTouch && scrollEnabled) {
         const int steps = (dragAnchorY - point.y) / dragLineHeight;
         if (steps) {
             dragAnchorY -= steps * dragLineHeight;
@@ -1557,7 +1557,7 @@ void handleCommand(const String& command) {
             Serial.println(orbitLive::configureHomeAssistant(settings) ? "ORBIT HASS SAVED" : "ORBIT HASS ERROR");
         }
     } else if (command == "WIFI CHECK") {
-        if (checkingCloud || directTurn || recording || playing || !orbitLive::ready() ||
+        if (checkingCloud || directTurn || recording || playing || wifiPicker::joining() || !orbitLive::ready() ||
             !orbitLive::start(nullptr, 0)) {
             Serial.println("ORBIT CLOUD UNAVAILABLE");
         } else {
@@ -1708,7 +1708,9 @@ void loop() {
         playing = false;
     }
     serviceTimer();
-    const bool tapped = updateTouch(!settingsOpen && !wifiPicker::active());
+    const bool normalTouch = !settingsOpen && !wifiPicker::active();
+    const bool keyboardTouch = wifiPicker::acceptsTouch();
+    const bool tapped = updateTouch(normalTouch, keyboardTouch || (normalTouch && screen == Screen::home));
     const bool inMenu = settingsOpen || wifiPicker::active() || bluetoothSetup::active();
     const MenuAction action = inMenu && !menuClicked ? readMenuAction() : MenuAction::none;
     if (menuClicked) consumeHeldButtons();
@@ -1722,6 +1724,10 @@ void loop() {
         if (!wifiPicker::update(action == MenuAction::next, action == MenuAction::select, back)) {
             if (settingsOpen) drawSettings();
             else returnToReplyOrHome();
+        } else if (keyboardTouch && tapped && !back) {
+            wifiPicker::tap(touchStartX, touchStartY,
+                            !bridgeReady && !checkingCloud && !directTurn && !recording && !playing &&
+                            !orbitLive::closing());
         }
         delay(8);
         return;

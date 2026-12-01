@@ -37,6 +37,12 @@ Red scans automatically at first setup or after waiting about 12 seconds to join
 
 Use a dedicated project key for the watch. The API key and Wi-Fi password are stored in local device flash, where someone with physical access can read them. The setup script keeps these credentials out of the repository. Live features require internet access and use your OpenAI project. [GPT-Live model and pricing](https://developers.openai.com/api/docs/models/gpt-live-1)
 
+### Enter a Wi-Fi password on the watch
+
+Open **Settings → Wi-Fi networks** and use **A** to highlight a 2.4 GHz network, then **A+B** to select it. Tap the keyboard to enter the password. Use **ABC/abc** to change case, **Sym** for punctuation, and **Del** to delete. Tap the password field to show or hide what you typed. Leave it blank for an open network.
+
+Tap **Join**. The watch saves the network only after it connects and keeps your saved OpenAI key. Press **B** to cancel or go back. If joining fails, you can edit the password and try again; the previous network stays saved. Use USB setup if you still need to add the OpenAI key.
+
 ## Pair a phone over Bluetooth
 
 Use Bluetooth setup to send a new Wi-Fi network to Red from a phone. Red keeps its saved OpenAI key. Use the USB setup above for the initial API key.
