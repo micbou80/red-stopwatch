@@ -9,7 +9,7 @@ bool active();
 bool acceptsTouch();
 bool joining();
 void redraw();
-bool update(bool next, bool select, bool back);
-void tap(int x, int y, bool canJoin);
+bool update(bool next, bool select, bool back, bool canJoin);
+void tap(int startX, int startY, int endX, int endY, bool canJoin);
 const String& selected();
 }

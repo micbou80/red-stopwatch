@@ -15,7 +15,7 @@ struct Network {
 };
 Network networks[limit];
 String chosen;
-enum class Page { closed, preparing, results, password, joining, joined };
+enum class Page { closed, preparing, results, password, review, joining, joined };
 Page page = Page::closed;
 bool reconnect = false;
 bool configured = false;
@@ -29,44 +29,43 @@ constexpr size_t maxPassword = 63;
 char password[maxPassword + 1]{};
 size_t passwordLength = 0;
 bool showPassword = false;
-bool uppercase = false;
-bool symbols = false;
-const char* entryMessage = "B: Back";
+int layout = 0;
+const char* group = nullptr;
+const char* entryMessage = "";
+const char* joinMessage = "";
 unsigned long joinStartedAt = 0;
 
-constexpr const char* keyRows[][4] = {
-    {"1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"},
-    {"1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"},
-    {"!\"#$%&'()*", "+,-./:;<=>", "?@[\\]^_`{|", "}~"}
+constexpr int groupCount = 9;
+constexpr const char* groups[][groupCount] = {
+    {"abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz", " "},
+    {"ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", " "},
+    {"01234", "56789", "!\"#$%", "&'()*", "+,-./", ":;<=>", "?@[\\]", "^_`{|", "}~"}
 };
-constexpr int keyHeight = 40;
-constexpr int controlY = 350;
-constexpr int controlPitch = 64;
-constexpr int fieldY = 108;
-constexpr int fieldHeight = 42;
-constexpr int fieldWidth = 326;
-constexpr int revealY = fieldY + fieldHeight + 1;
-constexpr int revealHeight = 21;
+constexpr const char* layoutNames[] = {"abc", "ABC", "123 #"};
 
 struct Key {
     int x;
     int y;
     int width;
+    int height;
     bool contains(int px, int py) const {
-        return px >= x && px < x + width && py >= y && py < y + keyHeight;
+        return px >= x && px < x + width && py >= y && py < y + height;
+    }
+    bool tapped(int startX, int startY, int endX, int endY) const {
+        return contains(startX, startY) && contains(endX, endY);
     }
 };
 
-const char* rowKeys(int row) { return keyRows[symbols ? 2 : uppercase ? 1 : 0][row]; }
-
-Key letterKey(int row, int column, int columns) {
-    constexpr int pitch = 40;
-    return {M5.Display.width() / 2 - columns * pitch / 2 + column * pitch, 174 + row * 43, pitch - 3};
+Key gridKey(int index) {
+    return {M5.Display.width() / 2 - 148 + index % 3 * 100, 158 + index / 3 * 62, 96, 58};
 }
 
-Key controlKey(int column) {
-    return {M5.Display.width() / 2 - 5 * controlPitch / 2 + column * controlPitch,
-            controlY, controlPitch - 3};
+Key passwordField() {
+    return {M5.Display.width() / 2 - 151, 99, 302, 47};
+}
+
+Key joinKey() {
+    return {M5.Display.width() / 2 - 144, 247, 288, 80};
 }
 
 void clearPassword() {
@@ -92,54 +91,57 @@ String displayName(const String& ssid, int width) {
 void drawPassword() {
     auto& display = M5.Display;
     const int center = display.width() / 2;
+    const auto field = passwordField();
     const auto background = display.color565(22, 65, 81);
     char mask[maxPassword + 1];
     memset(mask, '*', passwordLength);
     mask[passwordLength] = '\0';
-    const char* text = passwordLength ? (showPassword ? password : mask) : "Password (blank for open Wi-Fi)";
+    const char* text = passwordLength ? (showPassword ? password : mask) :
+                                       (group ? "Choose a character" : "Choose a group to type");
     display.startWrite();
     display.setFont(uiFont::label());
     display.setTextSize(1);
-    display.fillRoundRect(center - fieldWidth / 2, fieldY, fieldWidth, fieldHeight, 8, background);
+    display.fillRoundRect(field.x, field.y, field.width, field.height, 8, background);
     display.setTextDatum(middle_center);
     display.setTextColor(TFT_WHITE, background);
-    while (*text && display.textWidth(text) > fieldWidth - 16) ++text;
-    display.drawString(text, center, fieldY + fieldHeight / 2);
-    display.fillRect(center - 75, revealY, 150, revealHeight, TFT_BLACK);
+    while (*text && display.textWidth(text) > field.width - 16) ++text;
+    display.drawString(text, center, field.y + (passwordLength ? 14 : field.height / 2));
+    if (passwordLength) display.drawString(showPassword ? "Tap to hide" : "Tap to show", center, field.y + 33);
     display.setTextDatum(top_center);
     display.setTextColor(TFT_CYAN, TFT_BLACK);
-    if (passwordLength) display.drawString(showPassword ? "Tap to hide" : "Tap to show", center, revealY + 2);
-    display.fillRect(center - 150, 398, 300, 24, TFT_BLACK);
-    display.drawString(entryMessage, center, 400);
+    if (*entryMessage) display.drawString(entryMessage, center, 411);
+    else display.drawString(group ? "Tap a character    B: Groups" : "A+B: Review    B: Back", center, 411);
     display.endWrite();
 }
 
 void drawKey(const Key& key, const char* label, uint16_t background) {
     auto& display = M5.Display;
-    display.fillRoundRect(key.x, key.y, key.width, keyHeight, 5, background);
+    display.setTextDatum(middle_center);
+    display.fillRoundRect(key.x, key.y, key.width, key.height, 8, background);
     display.setTextColor(TFT_WHITE, background);
-    display.drawString(label, key.x + key.width / 2, key.y + keyHeight / 2);
+    display.drawString(label, key.x + key.width / 2, key.y + key.height / 2);
 }
 
 void drawKeyboard() {
     auto& display = M5.Display;
     display.startWrite();
-    display.setTextDatum(middle_center);
-    display.setFont(uiFont::title());
-    for (int row = 0; row < 4; ++row) {
-        const char* keys = rowKeys(row);
-        const int columns = strlen(keys);
-        for (int column = 0; column < columns; ++column) {
-            const char label[] = {keys[column], '\0'};
-            drawKey(letterKey(row, column, columns), label, TFT_DARKGREY);
+    if (group) {
+        display.setFont(uiFont::body("A"));
+        for (size_t i = 0; group[i]; ++i) {
+            const char label[] = {group[i], '\0'};
+            drawKey(gridKey(i), label, TFT_DARKGREY);
+        }
+    } else {
+        display.setFont(layout == 2 ? uiFont::label() : uiFont::title());
+        for (int i = 0; i < groupCount; ++i) {
+            const char* label = groups[layout][i];
+            drawKey(gridKey(i), *label == ' ' ? "Space" : label, TFT_DARKGREY);
         }
     }
-    display.setFont(uiFont::label());
-    const char* labels[] = {uppercase ? "abc" : "ABC", symbols ? (uppercase ? "ABC" : "abc") : "Sym",
-                            "Space", "Del", "Join"};
-    for (int i = 0; i < 5; ++i) {
-        drawKey(controlKey(i), labels[i], i == 4 ? TFT_DARKCYAN : TFT_DARKGREY);
-    }
+    display.setFont(uiFont::title());
+    drawKey(gridKey(9), group ? "Groups" : layoutNames[(layout + 1) % 3], TFT_DARKGREY);
+    drawKey(gridKey(10), "Del", TFT_DARKGREY);
+    drawKey(gridKey(11), "Review", TFT_DARKCYAN);
     display.endWrite();
 }
 
@@ -157,13 +159,35 @@ void draw() {
         display.drawString("B: Back", center, 348);
         return;
     }
-    if (page == Page::password || page == Page::joining || page == Page::joined) {
+    if (page == Page::password || page == Page::review || page == Page::joining || page == Page::joined) {
         display.setFont(uiFont::title());
         display.setTextColor(TFT_WHITE, TFT_BLACK);
         if (page == Page::password) {
-            display.drawString(displayName(chosen, 320), center, 74);
+            display.drawString(displayName(chosen, 298), center, 68);
             drawPassword();
             drawKeyboard();
+            return;
+        }
+        if (page == Page::review) {
+            display.drawString(displayName(chosen, 336), center, 128);
+            display.setFont(uiFont::label());
+            if (*joinMessage) {
+                display.setTextColor(TFT_ORANGE, TFT_BLACK);
+                display.drawString(joinMessage, center, 178);
+            }
+            display.setTextColor(TFT_WHITE, TFT_BLACK);
+            const String summary = passwordLength ? String(passwordLength) + " password characters" :
+                                                    "No password (open network)";
+            display.drawString(summary, center, 210);
+            if (!passwordLength || passwordLength >= 8) {
+                display.setFont(uiFont::body("Join Wi-Fi"));
+                drawKey(joinKey(), "Join Wi-Fi", TFT_DARKCYAN);
+            }
+            display.setFont(uiFont::label());
+            display.setTextDatum(top_center);
+            display.setTextColor(TFT_CYAN, TFT_BLACK);
+            display.drawString(passwordLength && passwordLength < 8 ? "B: Edit password" :
+                               "A+B: Join    B: Edit password", center, 352);
             return;
         }
         display.drawString(page == Page::joining ? "Joining Wi-Fi..." : "Wi-Fi saved", center, 191);
@@ -230,12 +254,28 @@ void failJoin(const char* message, const char* reason) {
     Serial.printf("ORBIT WIFI JOIN ERROR %s\n", reason);
     restoreAfterJoin();
     showPassword = false;
-    entryMessage = message;
-    page = Page::password;
+    joinMessage = message;
+    page = Page::review;
     draw();
 }
 
-void startJoin() {
+void review() {
+    showPassword = false;
+    group = nullptr;
+    joinMessage = passwordLength && passwordLength < 8 ? "Use at least 8 characters" : "";
+    page = Page::review;
+    draw();
+}
+
+void startJoin(bool canJoin) {
+    if (passwordLength && passwordLength < 8) return;
+    if (!canJoin) {
+        joinMessage = "Device busy. Try again.";
+        draw();
+        return;
+    }
+    page = Page::joining;
+    draw();
     WiFi.persistent(false);
     WiFi.setAutoReconnect(false);
     if (!WiFi.mode(WIFI_OFF) || !WiFi.mode(WIFI_STA) ||
@@ -244,8 +284,6 @@ void startJoin() {
         return;
     }
     joinStartedAt = millis();
-    page = Page::joining;
-    draw();
 }
 
 void updateJoin() {
@@ -354,14 +392,27 @@ void close() {
 }
 
 bool active() { return page != Page::closed; }
-bool acceptsTouch() { return page == Page::password; }
+bool acceptsTouch() { return page == Page::password || page == Page::review; }
 bool joining() { return page == Page::joining; }
 void redraw() { draw(); }
 
-bool update(bool next, bool select, bool back) {
+bool update(bool next, bool select, bool back, bool canJoin) {
     if (back) {
-        if (acceptsTouch() || joining()) {
-            if (joining()) restoreAfterJoin();
+        if (joining()) {
+            restoreAfterJoin();
+            joinMessage = "Join canceled";
+            page = Page::review;
+            draw();
+            return true;
+        }
+        if (page == Page::review || (page == Page::password && group)) {
+            group = nullptr;
+            entryMessage = "";
+            page = Page::password;
+            draw();
+            return true;
+        }
+        if (page == Page::password) {
             clearPassword();
             chosen = "";
             page = Page::results;
@@ -375,11 +426,16 @@ bool update(bool next, bool select, bool back) {
         scan();
     } else if (joining()) {
         updateJoin();
+    } else if (page == Page::password && select) {
+        review();
+    } else if (page == Page::review && select) {
+        startJoin(canJoin);
     } else if (page == Page::results && count && (next || select)) {
         if (select) {
             chosen = networks[cursor].ssid;
-            uppercase = symbols = false;
-            entryMessage = "B: Back";
+            layout = 0;
+            group = nullptr;
+            entryMessage = "";
             page = Page::password;
         } else {
             cursor = (cursor + 1) % count;
@@ -392,66 +448,53 @@ bool update(bool next, bool select, bool back) {
     return true;
 }
 
-void tap(int x, int y, bool canJoin) {
-    if (!acceptsTouch()) return;
-    const int center = M5.Display.width() / 2;
-    const bool fieldTapped = x >= center - fieldWidth / 2 && x < center + fieldWidth / 2 &&
-                             y >= fieldY && y < fieldY + fieldHeight;
-    const bool revealTapped = x >= center - 75 && x < center + 75 &&
-                              y >= revealY && y < revealY + revealHeight;
-    if (fieldTapped || revealTapped) {
+void tap(int startX, int startY, int endX, int endY, bool canJoin) {
+    const auto hit = [&](const Key& key) { return key.tapped(startX, startY, endX, endY); };
+    if (page == Page::review) {
+        if (hit(joinKey())) startJoin(canJoin);
+        return;
+    }
+    if (page != Page::password) return;
+    if (hit(passwordField())) {
         if (passwordLength) {
             showPassword = !showPassword;
-            drawPassword();
+            draw();
         }
         return;
     }
 
     char typed = '\0';
-    if (controlKey(0).contains(x, y)) {
-        uppercase = !uppercase;
-        symbols = false;
-        draw();
-        return;
-    } else if (controlKey(1).contains(x, y)) {
-        symbols = !symbols;
-        draw();
-        return;
-    } else if (controlKey(2).contains(x, y)) {
-        typed = ' ';
-    } else if (controlKey(3).contains(x, y)) {
+    entryMessage = "";
+    if (hit(gridKey(9))) {
+        if (group) group = nullptr;
+        else layout = (layout + 1) % 3;
+    } else if (hit(gridKey(10))) {
         if (passwordLength) password[--passwordLength] = '\0';
-    } else if (controlKey(4).contains(x, y)) {
-        if (!canJoin) entryMessage = "Device busy. Try again.";
-        else if (passwordLength && passwordLength < 8) entryMessage = "Use 8-63 characters for a password.";
-        else {
-            startJoin();
-            return;
-        }
-        drawPassword();
+    } else if (hit(gridKey(11))) {
+        review();
         return;
     } else {
-        for (int row = 0; row < 4 && !typed; ++row) {
-            const char* keys = rowKeys(row);
-            const int columns = strlen(keys);
-            for (int column = 0; column < columns; ++column) {
-                if (letterKey(row, column, columns).contains(x, y)) {
-                    typed = keys[column];
-                    break;
-                }
-            }
+        const int count = group ? strlen(group) : groupCount;
+        int i = 0;
+        while (i < count && !hit(gridKey(i))) ++i;
+        if (i == count) return;
+        if (group) {
+            typed = group[i];
+            group = nullptr;
+        } else if (groups[layout][i][0] == ' ') {
+            typed = ' ';
+        } else {
+            group = groups[layout][i];
         }
-        if (!typed) return;
     }
-    entryMessage = "B: Back";
     if (typed) {
         if (passwordLength < maxPassword) {
             password[passwordLength++] = typed;
             password[passwordLength] = '\0';
-        } else entryMessage = "Password is limited to 63 characters.";
+        } else entryMessage = "63-character limit";
     }
     if (!passwordLength) showPassword = false;
-    drawPassword();
+    draw();
 }
 
 const String& selected() { return chosen; }

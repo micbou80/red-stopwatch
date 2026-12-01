@@ -99,6 +99,8 @@ bool touchConsumed = false;
 bool scrollTouch = false;
 int touchStartX = 0;
 int touchStartY = 0;
+int touchEndX = 0;
+int touchEndY = 0;
 int dragAnchorY = 0;
 std::vector<String> replyLines;
 const lgfx::IFont* replyFont = nullptr;
@@ -355,7 +357,7 @@ void showReply(String message, bool streaming = false, bool continuing = false) 
     if (!streaming) Serial.printf("ORBIT REPLY LINES %u\n", static_cast<unsigned>(replyLines.size()));
 }
 
-bool updateTouch(bool scrollEnabled, bool tapEnabled) {
+bool updateTouch(bool scrollEnabled, bool tapEnabled, bool keyboardTouch) {
     const auto& point = M5.Touch.getDetail();
     const bool pressed = M5.Touch.getCount() && point.isPressed();
     if (!pressed) {
@@ -373,7 +375,11 @@ bool updateTouch(bool scrollEnabled, bool tapEnabled) {
                       abs(point.x - center) <= conversationWidth / 2;
         touchConsumed = !tapEnabled;
     }
-    if (abs(point.x - touchStartX) > 12 || abs(point.y - touchStartY) > 12) touchConsumed = true;
+    touchEndX = point.x;
+    touchEndY = point.y;
+    if (!keyboardTouch && (abs(point.x - touchStartX) > 12 || abs(point.y - touchStartY) > 12)) {
+        touchConsumed = true;
+    }
     if (scrollTouch && scrollEnabled) {
         const int steps = (dragAnchorY - point.y) / dragLineHeight;
         if (steps) {
@@ -1710,7 +1716,8 @@ void loop() {
     serviceTimer();
     const bool normalTouch = !settingsOpen && !wifiPicker::active();
     const bool keyboardTouch = wifiPicker::acceptsTouch();
-    const bool tapped = updateTouch(normalTouch, keyboardTouch || (normalTouch && screen == Screen::home));
+    const bool tapped = updateTouch(normalTouch, keyboardTouch || (normalTouch && screen == Screen::home),
+                                    keyboardTouch);
     const bool inMenu = settingsOpen || wifiPicker::active() || bluetoothSetup::active();
     const MenuAction action = inMenu && !menuClicked ? readMenuAction() : MenuAction::none;
     if (menuClicked) consumeHeldButtons();
@@ -1721,13 +1728,14 @@ void loop() {
         return;
     }
     if (wifiPicker::active()) {
-        if (!wifiPicker::update(action == MenuAction::next, action == MenuAction::select, back)) {
+        const bool canJoin = !bridgeReady && !checkingCloud && !directTurn && !recording && !playing &&
+                             !orbitLive::closing();
+        if (touchHeld && (action != MenuAction::none || menuClicked)) touchConsumed = true;
+        if (!wifiPicker::update(action == MenuAction::next, action == MenuAction::select, back, canJoin)) {
             if (settingsOpen) drawSettings();
             else returnToReplyOrHome();
-        } else if (keyboardTouch && tapped && !back) {
-            wifiPicker::tap(touchStartX, touchStartY,
-                            !bridgeReady && !checkingCloud && !directTurn && !recording && !playing &&
-                            !orbitLive::closing());
+        } else if (keyboardTouch && tapped && action == MenuAction::none && !menuClicked) {
+            wifiPicker::tap(touchStartX, touchStartY, touchEndX, touchEndY, canJoin);
         }
         delay(8);
         return;
